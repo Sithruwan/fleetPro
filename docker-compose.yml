@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  # 1. PostgreSQL Database
+  postgres-db:
+    image: postgres:16-alpine
+    container_name: fleetpro-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: fleet_admin
+      POSTGRES_PASSWORD: YourSuperSecurePassword123
+      POSTGRES_DB: fleetpro_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+
+  # 2. MinIO Object Storage (Our Own AWS S3)
+  minio-storage:
+    image: minio/minio
+    container_name: fleetpro-minio
+    restart: always
+    ports:
+      - "9000:9000"       # API Port (For NestJS to upload)
+      - "9001:9001"       # Web Console Port (To log in and see files)
+    environment:
+      MINIO_ROOT_USER: minio_admin
+      MINIO_ROOT_PASSWORD: MinioSecurePassword321
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+
+  # 3. NestJS Enterprise Backend API
+  nestjs-backend:
+    build:
+      context: .
+      dockerfile: apps/nestjs-backend/Dockerfile
+    container_name: fleetpro-backend
+    restart: always
+    ports:
+      - "4000:4000"
+    environment:
+      DATABASE_URL: postgres://fleet_admin:YourSuperSecurePassword123@postgres-db:5432/fleetpro_db
+      MINIO_ENDPOINT: minio-storage
+      MINIO_PORT: 9000
+      JWT_SECRET: SuperSecretJwtKey999
+    depends_on:
+      - postgres-db
+      - minio-storage
+
+  # 4. Next.js Admin Dashboard
+  admin-dashboard:
+    build:
+      context: .
+      dockerfile: apps/admin-dashboard/Dockerfile
+    container_name: fleetpro-admin
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+
+  # 5. Next.js Driver Mobile PWA
+  driver-pwa:
+    build:
+      context: .
+      dockerfile: apps/driver-pwa/Dockerfile
+    container_name: fleetpro-driver-pwa
+    restart: always
+    ports:
+      - "3001:3001"
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:4000
+
+volumes:
+  postgres_data:
+  minio_data:
